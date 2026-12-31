@@ -129,7 +129,7 @@ window.fellahFailed = function (name) {
 	document.body.appendChild(button);
 };
 async function fetchVillage(engine) {
-	const parts = [["part-340ea9f269a6596eabb1.pck", 21029848], ["part-5a0e99c4fd9161cc32f7.pck", 20980744], ["part-302c7e39d900813ec7e0.pck", 20957040], ["part-b47d16a83d4f4f288dae.pck", 19178076], ["part-320e2fae5de3900e1fce.pck", 16282176], ["part-17f4ba3f0e621903e9a1.pck", 20321848], ["part-0c5a58b34680aaa87036.pck", 18934624], ["part-743504ba00ea5e1f7ac3.pck", 16007376], ["part-6dee16787079ef9aba97.pck", 16661800], ["part-dc1debc9fe1e18ff6d24.pck", 20864984], ["part-dd4f5223ed02fa1d73aa.pck", 20620460], ["part-61e633f1b98d80b8d6d8.pck", 17299376], ["part-a1d3908c15d7d57906f0.pck", 6184172], ["part-995e78c88f1555920388.pck", 20245620], ["part-6196bbe7eaba287f9aae.pck", 19937740], ["part-98acd48c8364af81a785.pck", 15215460], ["part-ca3ce9110427bdef436c.pck", 20341012], ["part-e455a403b03ad3c7e4ff.pck", 20947204], ["part-8cbe15c51c4c91b917ab.pck", 20620364], ["part-96f5388fa8ecec58e180.pck", 20403204], ["part-b18220750150f86dd4ea.pck", 1965968]];
+	const parts = [["part-340ea9f269a6596eabb1.pck", 21029848], ["part-ff436bfd6377e4ff138e.pck", 20250392], ["part-c7cdca82073942d20c59.pck", 20065360], ["part-66ca3e385c62a5ed0ed2.pck", 15901436], ["part-115b0112bc4450336b19.pck", 10561888], ["part-aae7d13a603aa2769569.pck", 12817176], ["part-8e09502396dac4f759a5.pck", 17895360], ["part-41f33f022a9fc322bc79.pck", 14090112], ["part-f1338accc61be118879b.pck", 16185656], ["part-a1f18f308db7266f3e84.pck", 12916280], ["part-412dc346ad50207cb47e.pck", 18006156], ["part-617723c82f337e5cacc5.pck", 9854912], ["part-752a7652926f586ccbd1.pck", 3649756], ["part-626a86a65515f21f11cc.pck", 11272708], ["part-2f95694a152bc847dc67.pck", 13195468], ["part-3f37ffd7bc24170e91a0.pck", 13441828], ["part-ce1f9d5688b3d30bf676.pck", 20051124], ["part-ec8e3853e4ccb802dd0d.pck", 20638772], ["part-3e5e626f87b778247e94.pck", 20213372], ["part-2f52dedaa00e87dba6de.pck", 19914980], ["part-b18220750150f86dd4ea.pck", 1965968]];
 	const total = parts.reduce((n,p)=>n+p[1],0);
 	let next=0, received=0;
 	async function worker() {
@@ -137,7 +137,7 @@ async function fetchVillage(engine) {
 			const [name,size]=parts[next++];
 			for(let attempt=0; ; attempt++) {
 				try {
-					const res=await fetch(name,{cache:attempt?'reload':'default'});
+					const res=await fetch(name,{cache:attempt?'reload':(name===parts[0][0]||name===parts[1][0]?'default':'force-cache')});
 					if(!res.ok)throw Error(name);
 					const bytes=new Uint8Array(await res.arrayBuffer());
 					if(bytes.length!==size)throw Error(name);
@@ -157,11 +157,28 @@ async function fetchVillage(engine) {
 		}
 	}
 	try {
-		await Promise.all([worker(),worker()]);
+		// Only immutable, hash-checked packs use force-cache. Keep mobile memory bounded.
+        const parallel = navigator.connection?.saveData || navigator.deviceMemory <= 4 ? 2 : 4;
+        await Promise.all(Array.from({length:parallel},worker));
 		window.fellahDone=true;
 	} catch(e) { window.fellahFailed(e); }
 }
 
+// Start two low priority transfers as Godot finishes downloading.
+let warmed = false;
+function warmVillage() {
+    if (warmed || navigator.connection?.saveData) return;
+    warmed = true;
+    for (const name of ["part-340ea9f269a6596eabb1.pck", "part-ff436bfd6377e4ff138e.pck"]) {
+        const link = document.createElement('link');
+        link.rel = 'preload';
+        link.as = 'fetch';
+        link.crossOrigin = 'anonymous';
+        link.fetchPriority = 'low';
+        link.href = name;
+        document.head.appendChild(link);
+    }
+}
 const engine = new Engine(GODOT_CONFIG);
 
 (function () {
@@ -253,6 +270,7 @@ const engine = new Engine(GODOT_CONFIG);
 				if (current > 0 && total > 0) {
 					statusProgress.value = current;
 					statusProgress.max = total;
+                    if (current >= total * 0.95) warmVillage();
 				} else {
 					statusProgress.removeAttribute('value');
 					statusProgress.removeAttribute('max');
